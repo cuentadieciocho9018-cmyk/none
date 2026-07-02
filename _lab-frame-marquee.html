@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>LAB — Frame marquee · N58 Banco Digital</title>
+  <meta name="robots" content="noindex, nofollow">
+
+  <!-- Fonts: Nugros (@font-face) first, then framework → variables → project. -->
+  <link rel="preload" href="assets/fonts/Nugros-ExtraBold.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="css/fonts.css">
+  <link rel="stylesheet" href="css/framework.css">
+  <link rel="stylesheet" href="css/variables.css">
+  <link rel="stylesheet" href="css/project.css">
+
+  <!-- ════════════════════════════════════════════════════════════════════════
+       DEMO-ONLY — promote when placed.
+       "FRAME MARQUEE": the brand's lime notched picture-frame, with UPPERCASE
+       ink text circulating clockwise around all four edges as one continuous
+       infinite marquee.
+
+       HOW IT'S WIRED
+       - .n58-frame-marquee  : square wrapper (aspect-ratio 1/1), photo behind.
+       - .n58-frame-marquee_frame : lime box, absolute inset:0, painted over the
+         photo, then CLIPPED by a single-layer CSS MASK (the exact SVG silhouette
+         — outer rounded square + top-right brand notch + inner rounded window).
+         The window is a hole in the mask → the photo shows through it. The four
+         text bands are CHILDREN of this masked element, so they inherit the same
+         clip (text can't spill past the silhouette / into the window).
+         SINGLE mask layer only — no mask-composite (Chrome drops composited
+         masks inside ancestor-clip contexts; known project gotcha).
+       - Four bands (top / right / bottom / left) hold the marquee tracks. Each
+         track = two PIXEL-IDENTICAL groups; the phrase-set (3 phrases) appears
+         once per group. The track translates by exactly -50% (one group) on a
+         linear infinite loop → seamless (the two groups make the seam invisible).
+       - CIRCULATION (clockwise): top flows RIGHT, right flows DOWN, bottom flows
+         LEFT, left flows UP. Realised with 3 keyframes:
+           top    → -translateX  (n58fm-right : -50% → 0)
+           bottom → +translateX  (n58fm-left  : 0 → -50%)
+           right  → -translateY  (n58fm-down  : -50% → 0)
+           left   → n58fm-down too, but the whole LEFT band is rotate(180deg),
+                    which flips "down" into "up" AND flips its vertical text from
+                    top→bottom into bottom→top (correct left-spine reading).
+       - SPEED: the frame is SQUARE, so all four bands are the same length and all
+         groups are the same pixel length → ONE shared duration (--fm-dur) gives
+         the SAME px/second on every edge, so the loop reads as connected.
+       - Vertical text: right band writing-mode:vertical-rl (reads top→bottom);
+         left band = same + rotate(180deg) (reads bottom→top).
+       - Side bands are inset by one band-thickness top & bottom so the CORNERS
+         belong to the horizontal bands only (no overlapping text at corners).
+       - PRM: this is brand motion (mirrors .n58-fx-track) → re-asserted under
+         prefers-reduced-motion with !important, same as the FX ticker.
+
+       WEBFLOW/FLOWRITER CAVEAT: CSS `mask-*` is not a Webflow styleLess property.
+       When promoted, the masked .n58-frame-marquee_frame rule (mask + the SVG
+       data-URI) must live in a CSS EMBED, not a Webflow class. Everything else
+       (bands, tracks, keyframes) is styleLess-friendly longhand.
+       ════════════════════════════════════════════════════════════════════════ -->
+  <style>
+    .n58-lab-page {
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      row-gap: 2rem;
+      padding-top: 6rem;
+      padding-bottom: 6rem;
+      padding-left: 1.25rem;
+      padding-right: 1.25rem;
+      background-color: var(--_palette---neutral--50);
+    }
+
+    /* Corner label chip */
+    .n58-lab-chip {
+      position: fixed;
+      top: 1rem;
+      left: 1rem;
+      z-index: 10;
+      display: inline-flex;
+      align-items: center;
+      column-gap: 0.5rem;
+      padding-top: 0.4rem;
+      padding-bottom: 0.4rem;
+      padding-left: 0.85rem;
+      padding-right: 0.85rem;
+      background-color: var(--_palette---neutral--900);
+      color: var(--_palette---core--500);
+      font-family: var(--_typography---family--sans);
+      font-size: 0.8rem;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      border-top-left-radius: 999px;
+      border-top-right-radius: 999px;
+      border-bottom-left-radius: 999px;
+      border-bottom-right-radius: 999px;
+    }
+    .n58-lab-chip::before {
+      content: "";
+      display: block;
+      width: 0.5rem;
+      height: 0.5rem;
+      background-color: var(--_palette---core--500);
+      border-top-left-radius: 999px;
+      border-top-right-radius: 999px;
+      border-bottom-left-radius: 999px;
+      border-bottom-right-radius: 999px;
+    }
+
+    .n58-lab-lead {
+      max-width: 40rem;
+      text-align: center;
+      color: var(--_palette---neutral--700);
+      font-family: var(--_typography---family--sans);
+      font-size: 1rem;
+      line-height: 1.5;
+    }
+
+    /* ── The component ──────────────────────────────────────────────────────── */
+    .n58-frame-marquee {
+      /* Silhouette mask (single layer). Inlined data-URI = preferred; the file
+         at assets/images/frame-marquee-mask.svg is the same path as a fallback. */
+      --fm-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 749.3 749.3'%3E%3Cpath fill='%23fff' fill-rule='evenodd' d='M41,749.3H14.35c-7.92,0-14.35-6.42-14.35-14.35V14.35C0,6.42,6.42,0,14.35,0h647.88c3.81,0,7.46,1.52,10.15,4.21l72.73,72.86c2.69,2.69,4.19,6.34,4.19,10.14v647.75c0,7.92-6.42,14.35-14.35,14.35H41ZM82,96.35v556.6c0,7.92,6.42,14.35,14.35,14.35h556.6c7.92,0,14.35-6.42,14.35-14.35V121.13c0-3.8-1.51-7.45-4.19-10.14l-24.74-24.78c-2.69-2.7-6.34-4.21-10.15-4.21H96.35c-7.92,0-14.35,6.42-14.35,14.35Z'/%3E%3C/svg%3E");
+
+      --fm-size: min(80vh, 700px);
+      /* Band thickness PER SIDE, from the SVG geometry: the TOP band is thicker
+         (96.35/749.3 ≈ 12.86%, the notch eats into it); the other three sides
+         are 82/749.3 ≈ 10.94%. Each band element must match ITS visible lime
+         strip exactly so that flexbox centering = optical centering per side.
+         (v1 bug: all four used 12.86% → text on right/bottom/left sat ~13px
+         off-center toward the window.) */
+      --fm-band-top: calc(var(--fm-size) * 0.12859);
+      --fm-band-side: calc(var(--fm-size) * 0.10943);
+      --fm-font: calc(var(--fm-band-side) * 0.6);
+      --fm-gap: calc(var(--fm-band-side) * 0.9);
+      --fm-dur: 22s;
+      /* Uppercase optical nudge — measured (canvas TextMetrics), not guessed:
+         Nugros 800 caps at line-height:1 → fontAscent 49 / fontDescent 20 per
+         49.5px em, so the caps INK center sits 0.03em ABOVE the line-box
+         center. Shift glyphs 0.03em toward the descent side to ink-center them
+         in the band (translateY for horizontal bands; local translateX for the
+         vertical writing-mode bands, where glyph-ascent maps to local +x). */
+      --fm-nudge: 0.03em;
+
+      position: relative;
+      box-sizing: border-box;
+      width: var(--fm-size);
+      height: var(--fm-size);
+      aspect-ratio: 1 / 1;
+      flex-shrink: 0;
+    }
+
+    .n58-frame-marquee_photo {
+      position: absolute;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: center center;
+      z-index: 0;
+    }
+
+    .n58-frame-marquee_frame {
+      position: absolute;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      left: 0;
+      z-index: 1;
+      background-color: var(--_palette---core--500);
+      /* single-layer mask → exact silhouette (notch + rounded corners + window) */
+      -webkit-mask-image: var(--fm-mask);
+      mask-image: var(--fm-mask);
+      -webkit-mask-repeat: no-repeat;
+      mask-repeat: no-repeat;
+      -webkit-mask-position: center center;
+      mask-position: center center;
+      -webkit-mask-size: 100% 100%;
+      mask-size: 100% 100%;
+    }
+
+    /* ── Bands ──────────────────────────────────────────────────────────────── */
+    .n58-frame-marquee_band {
+      position: absolute;
+      display: flex;
+      align-items: center;          /* centre text across the band thickness */
+      justify-content: flex-start;
+      overflow-x: hidden;
+      overflow-y: hidden;
+    }
+    .n58-frame-marquee_band.is-top {
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: var(--fm-band-top);
+    }
+    .n58-frame-marquee_band.is-bottom {
+      bottom: 0;
+      left: 0;
+      width: 100%;
+      height: var(--fm-band-side);
+    }
+    .n58-frame-marquee_band.is-right {
+      top: var(--fm-band-top);
+      bottom: var(--fm-band-side);
+      right: 0;
+      width: var(--fm-band-side);
+      writing-mode: vertical-rl;    /* text reads top → bottom */
+    }
+    .n58-frame-marquee_band.is-left {
+      top: var(--fm-band-top);
+      bottom: var(--fm-band-side);
+      left: 0;
+      width: var(--fm-band-side);
+      writing-mode: vertical-rl;
+      transform: rotate(180deg);    /* → text reads bottom → top, flow flips to up */
+    }
+
+    .n58-frame-marquee_track {
+      display: flex;
+      flex-direction: row;          /* under vertical-rl this stacks groups vertically */
+      align-items: center;
+      width: max-content;
+      height: max-content;
+      animation-duration: var(--fm-dur);
+      animation-timing-function: linear;
+      animation-iteration-count: infinite;
+      animation-delay: 0s;
+      will-change: transform;
+    }
+    .is-top .n58-frame-marquee_track    { animation-name: n58fm-right; }
+    .is-bottom .n58-frame-marquee_track { animation-name: n58fm-left; }
+    .is-right .n58-frame-marquee_track  { animation-name: n58fm-down; }
+    .is-left .n58-frame-marquee_track   { animation-name: n58fm-down; }
+
+    .n58-frame-marquee_group {
+      display: flex;
+      flex-direction: row;
+      align-items: center;
+      flex-shrink: 0;
+    }
+    .n58-frame-marquee_phrase {
+      flex-shrink: 0;
+      white-space: nowrap;
+      padding-inline-end: var(--fm-gap);   /* logical → gap works in both orientations */
+      font-family: var(--_typography---family--display);
+      font-size: var(--fm-font);
+      font-weight: 800;
+      line-height: 1;
+      letter-spacing: 0.01em;
+      text-transform: uppercase;
+      color: var(--_palette---neutral--900);
+    }
+    /* Ink-centering nudge (see --fm-nudge above). Applied on the phrase, not
+       the track — the track's transform is owned by the marquee animation.
+       Horizontal bands: descent side = physical down → translateY(+nudge).
+       Vertical bands (writing-mode:vertical-rl): glyphs run sideways, rotated
+       90° clockwise, so glyph-ascent maps to local +x and descent to local -x
+       → translateX(-nudge). The left band's rotate(180deg) sits on the BAND,
+       so its children share the right band's local frame — one rule covers
+       both, and the visual result flips correctly with the band. */
+    .is-top .n58-frame-marquee_phrase,
+    .is-bottom .n58-frame-marquee_phrase {
+      transform: translateY(var(--fm-nudge));
+    }
+    .is-right .n58-frame-marquee_phrase,
+    .is-left .n58-frame-marquee_phrase {
+      transform: translateX(calc(-1 * var(--fm-nudge)));
+    }
+
+    /* Keyframes — the -50% seam trick (two identical groups). */
+    @keyframes n58fm-right {   /* top → flows rightward  */
+      from { transform: translateX(-50%); }
+      to   { transform: translateX(0); }
+    }
+    @keyframes n58fm-left {    /* bottom → flows leftward */
+      from { transform: translateX(0); }
+      to   { transform: translateX(-50%); }
+    }
+    @keyframes n58fm-down {    /* right → down; left (rotated 180°) → up */
+      from { transform: translateY(-50%); }
+      to   { transform: translateY(0); }
+    }
+
+    /* PRM exemption — brand motion, same decision as .n58-fx-track. flwr zeroes
+       every animation under reduce-motion; re-assert with matching specificity. */
+    @media (prefers-reduced-motion: reduce) {
+      [data-flwr] .is-top .n58-frame-marquee_track    { animation-name: n58fm-right !important; animation-duration: var(--fm-dur) !important; animation-timing-function: linear !important; animation-iteration-count: infinite !important; }
+      [data-flwr] .is-bottom .n58-frame-marquee_track { animation-name: n58fm-left  !important; animation-duration: var(--fm-dur) !important; animation-timing-function: linear !important; animation-iteration-count: infinite !important; }
+      [data-flwr] .is-right .n58-frame-marquee_track,
+      [data-flwr] .is-left .n58-frame-marquee_track   { animation-name: n58fm-down  !important; animation-duration: var(--fm-dur) !important; animation-timing-function: linear !important; animation-iteration-count: infinite !important; }
+    }
+
+    /* Mobile: everything scales off --fm-size, so only the cap size changes. */
+    @media (max-width: 767px) {
+      .n58-frame-marquee { --fm-size: min(78vw, 460px); --fm-dur: 16s; }
+    }
+    @media (max-width: 478px) {
+      .n58-frame-marquee { --fm-size: min(88vw, 380px); --fm-dur: 14s; }
+    }
+  </style>
+</head>
+<body>
+<div data-flwr class="f-mode-light n58-lab-page">
+
+  <div class="n58-lab-chip">LAB — Frame marquee</div>
+
+  <p class="n58-lab-lead">
+    Prototipo aislado: marco de marca (verde lima con muesca) donde el texto
+    circula en sentido horario por los cuatro bordes como una marquesina infinita.
+    Ubicación por definir con el cliente.
+  </p>
+
+  <div class="n58-frame-marquee" role="img"
+       aria-label="Marco con el texto: Tu tiempo es nuestra prioridad. Tu seguridad es nuestra base. Tu confianza es nuestro norte.">
+    <img class="n58-frame-marquee_photo"
+         src="assets/images/photos/hero-personas.webp" alt="" aria-hidden="true">
+
+    <div class="n58-frame-marquee_frame" aria-hidden="true">
+
+      <!-- TOP — flows right -->
+      <div class="n58-frame-marquee_band is-top">
+        <div class="n58-frame-marquee_track">
+          <div class="n58-frame-marquee_group">
+            <span class="n58-frame-marquee_phrase">Tu tiempo es nuestra prioridad</span>
+            <span class="n58-frame-marquee_phrase">Tu seguridad es nuestra base</span>
+            <span class="n58-frame-marquee_phrase">Tu confianza es nuestro norte</span>
+          </div>
+          <div class="n58-frame-marquee_group" aria-hidden="true">
+            <span class="n58-frame-marquee_phrase">Tu tiempo es nuestra prioridad</span>
+            <span class="n58-frame-marquee_phrase">Tu seguridad es nuestra base</span>
+            <span class="n58-frame-marquee_phrase">Tu confianza es nuestro norte</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- RIGHT — flows down (reads top → bottom) -->
+      <div class="n58-frame-marquee_band is-right">
+        <div class="n58-frame-marquee_track">
+          <div class="n58-frame-marquee_group">
+            <span class="n58-frame-marquee_phrase">Tu tiempo es nuestra prioridad</span>
+            <span class="n58-frame-marquee_phrase">Tu seguridad es nuestra base</span>
+            <span class="n58-frame-marquee_phrase">Tu confianza es nuestro norte</span>
+          </div>
+          <div class="n58-frame-marquee_group" aria-hidden="true">
+            <span class="n58-frame-marquee_phrase">Tu tiempo es nuestra prioridad</span>
+            <span class="n58-frame-marquee_phrase">Tu seguridad es nuestra base</span>
+            <span class="n58-frame-marquee_phrase">Tu confianza es nuestro norte</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- BOTTOM — flows left -->
+      <div class="n58-frame-marquee_band is-bottom">
+        <div class="n58-frame-marquee_track">
+          <div class="n58-frame-marquee_group">
+            <span class="n58-frame-marquee_phrase">Tu tiempo es nuestra prioridad</span>
+            <span class="n58-frame-marquee_phrase">Tu seguridad es nuestra base</span>
+            <span class="n58-frame-marquee_phrase">Tu confianza es nuestro norte</span>
+          </div>
+          <div class="n58-frame-marquee_group" aria-hidden="true">
+            <span class="n58-frame-marquee_phrase">Tu tiempo es nuestra prioridad</span>
+            <span class="n58-frame-marquee_phrase">Tu seguridad es nuestra base</span>
+            <span class="n58-frame-marquee_phrase">Tu confianza es nuestro norte</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- LEFT — flows up (reads bottom → top; band rotated 180°) -->
+      <div class="n58-frame-marquee_band is-left">
+        <div class="n58-frame-marquee_track">
+          <div class="n58-frame-marquee_group">
+            <span class="n58-frame-marquee_phrase">Tu tiempo es nuestra prioridad</span>
+            <span class="n58-frame-marquee_phrase">Tu seguridad es nuestra base</span>
+            <span class="n58-frame-marquee_phrase">Tu confianza es nuestro norte</span>
+          </div>
+          <div class="n58-frame-marquee_group" aria-hidden="true">
+            <span class="n58-frame-marquee_phrase">Tu tiempo es nuestra prioridad</span>
+            <span class="n58-frame-marquee_phrase">Tu seguridad es nuestra base</span>
+            <span class="n58-frame-marquee_phrase">Tu confianza es nuestro norte</span>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <p class="n58-lab-lead">
+    Nota: la referencia del cliente decía «movilidad»; para un banco se usa
+    «confianza» (frase: «Tu confianza es nuestro norte»). Confirmar copy final.
+  </p>
+
+</div>
+</body>
+</html>
